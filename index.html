@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Мысли на расстоянии</title>
+  <style>
+    :root { --bg: #0f111a; --card: #1a1d2d; --accent: #ff5e8e; --accent2: #7b61ff; --text: #f4f4f8; --muted: #8e92a4; --success: #2ee59d; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 16px; }
+    .app { width: 100%; max-width: 420px; background: var(--card); border-radius: 24px; padding: 24px; box-shadow: 0 20px 50px rgba(0,0,0,0.4); text-align: center; }
+    h1 { font-size: 24px; margin: 0 0 8px; background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    p.sub { color: var(--muted); font-size: 14px; margin: 0 0 24px; }
+    input { width: 100%; padding: 14px 16px; border-radius: 14px; border: 1px solid #2c3149; background: #121420; color: var(--text); font-size: 16px; outline: none; margin-bottom: 12px; text-align: center; }
+    button { width: 100%; padding: 15px; border-radius: 14px; border: none; background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; margin-bottom: 10px; }
+    button:disabled { opacity: 0.5; }
+    button.secondary { background: #262a40; }
+    .hidden { display: none !important; }
+    .code-badge { display: inline-block; background: #262a40; padding: 8px 18px; border-radius: 99px; font-size: 22px; font-weight: 700; letter-spacing: 3px; color: var(--accent); margin: 10px 0 20px; }
+    .words-box { display: flex; gap: 10px; justify-content: center; margin: 20px 0; }
+    .word-pill { flex: 1; background: #24283e; padding: 16px 10px; border-radius: 16px; font-size: 18px; font-weight: 700; border: 1px solid #343a59; }
+    .status { font-size: 14px; color: var(--muted); margin: 12px 0; }
+    .err { color: #ff6b6b; font-size: 13px; margin-top: 8px; word-break: break-word; }
+    .history { text-align: left; margin-top: 20px; border-top: 1px solid #262a40; padding-top: 14px; max-height: 150px; overflow-y: auto; }
+    .hist-item { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); padding: 4px 0; }
+    .win-banner { background: rgba(46, 229, 157, 0.12); border: 1px solid var(--success); color: var(--success); padding: 16px; border-radius: 16px; margin: 16px 0; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1>Мысли на расстоянии</h1>
+    <p class="sub">Соедините два слова в одно общее</p>
+    <div id="lobby">
+      <button id="b-create">Создать комнату</button>
+      <div style="margin: 14px 0; color: var(--muted); font-size: 13px;">— или войти по коду —</div>
+      <input type="text" id="r-in" placeholder="Например: 4829" maxlength="4" inputmode="numeric" />
+      <button class="secondary" id="b-join">Войти в игру</button>
+      <div id="err" class="err"></div>
+    </div>
+    <div id="game" class="hidden">
+      <div style="font-size: 12px; color: var(--muted);">КОД КОМНАТЫ</div>
+      <div class="code-badge" id="d-code">----</div>
+      <div style="font-size: 13px; color: var(--muted);">Попытка №<span id="r-num">1</span></div>
+      <div class="words-box">
+        <div class="word-pill" id="w1">...</div>
+        <div class="word-pill" id="w2">...</div>
+      </div>
+      <div id="win" class="win-banner hidden">🎉 <b>Телепатия!</b><br/>Вы загадали: <b id="w-word"></b></div>
+      <div id="in-area">
+        <input type="text" id="a-in" placeholder="Твоя ассоциация..." autocomplete="off" />
+        <button id="b-send">Отправить слово</button>
+      </div>
+      <button id="b-next" class="hidden">Сыграть ещё раз</button>
+      <div class="status" id="st">Ожидание второго игрока...</div>
+      <div class="history" id="hist"></div>
+    </div>
+  </div>
+  <script type="module">
+    const errBox = document.getElementById("err");
+    const showErr = e => { errBox.innerText = "Ошибка: " + (e && e.message ? e.message : String(e)); };
+    window.onerror = (m) => showErr(m);
+
+    try {
+      const host = "www.gstatic" + ".com";
+      const ver = "/firebasejs/10.12.2/";
+      const { initializeApp } = await import("https://" + host + ver + "firebase-app.js");
+      const { getDatabase, ref, set, get, onValue, update } = await import("https://" + host + ver + "firebase-database.js");
+
+      const dbHost = "telepathy-game-19ace-default-rtdb" + ".firebaseio.com";
+      const db = getDatabase(initializeApp({ databaseURL: "https://" + dbHost + "/" }));
+
+      const RAW = "Кофе:Утро,Море:Закат,Кино:Плед,Пицца:Пятница,Космос:Мечта,Дождь:Музыка,Лето:Мороженое,Секрет:Шёпот,Поцелуй:Звёзды".split(",");
+      let code = "", role = "";
+      const rnd = () => RAW.at(Math.floor(Math.random() * RAW.length)).split(":");
+
+      document.getElementById("b-create").onclick = async () => {
+        const btn = document.getElementById("b-create");
+        try {
+          btn.disabled = true;
+          btn.innerText = "Подключение...";
+          code = Math.floor(1000 + Math.random() * 9000).toString();
+          role = "p1";
+          const p = rnd();
+          await set(ref(db, "rooms/" + code), { round: 1, w1: p.at(0), w2: p.at(1), p1: "", p2: "", p2J: false, hist: "" });
+          listen();
+        } catch (e) {
+          showErr(e);
+          btn.disabled = false;
+          btn.innerText = "Создать комнату";
+        }
+      };
+
+      document.getElementById("b-join").onclick = async () => {
+        try {
+          const c = document.getElementById("r-in").value.trim();
+          if (c.length !== 4) return alert("Введи 4 цифры");
+          const s = await get(ref(db, "rooms/" + c));
+          if (!s.exists()) return alert("Комната не найдена");
+          code = c; role = "p2";
+          await update(ref(db, "rooms/" + code), { p2J: true });
+          listen();
+        } catch (e) { showErr(e); }
+      };
+
+      function listen() {
+        document.getElementById("lobby").classList.add("hidden");
+        document.getElementById("game").classList.remove("hidden");
+        document.getElementById("d-code").innerText = code;
+        onValue(ref(db, "rooms/" + code), s => {
+          const d = s.val(); if (!d) return;
+          document.getElementById("r-num").innerText = d.round;
+          document.getElementById("w1").innerText = d.w1;
+          document.getElementById("w2").innerText = d.w2;
+          document.getElementById("hist").innerHTML = d.hist || "";
+          if (d.w1.toLowerCase().trim() === d.w2.toLowerCase().trim()) {
+            document.getElementById("win").classList.remove("hidden");
+            document.getElementById("w-word").innerText = d.w1;
+            document.getElementById("in-area").classList.add("hidden");
+            document.getElementById("b-next").classList.remove("hidden");
+            document.getElementById("st").innerText = "Вы сошлись за " + (d.round - 1) + " ход(а)!";
+            return;
+          }
+          document.getElementById("win").classList.add("hidden");
+          document.getElementById("in-area").classList.remove("hidden");
+          document.getElementById("b-next").classList.add("hidden");
+          const my = role === "p1" ? d.p1 : d.p2, oth = role === "p1" ? d.p2 : d.p1;
+          document.getElementById("b-send").disabled = Boolean(my && !oth);
+          document.getElementById("st").innerText = !d.p2J ? "Ждём второго игрока..." : (my && !oth ? "Ждём партнёра..." : (!my && oth ? "Партнёр ответил! Твой ход." : "Напишите ассоциацию."));
+        });
+      }
+
+      document.getElementById("b-send").onclick = async () => {
+        const inp = document.getElementById("a-in"), w = inp.value.trim(); if (!w) return;
+        const r = ref(db, "rooms/" + code), d = (await get(r)).val();
+        const oth = role === "p1" ? d.p2 : d.p1;
+        if (oth) {
+          const w1 = role === "p1" ? w : oth, w2 = role === "p2" ? w : oth;
+          await update(r, { round: d.round + 1, w1, w2, p1: "", p2: "", hist: (d.hist || "") + `<div class="hist-item"><span>Раунд ${d.round}:</span><b>${w1} + ${w2}</b></div>` });
+        } else {
+          await update(r, role === "p1" ? { p1: w } : { p2: w });
+        }
+        inp.value = "";
+      };
+
+      document.getElementById("b-next").onclick = async () => {
+        const p = rnd();
+        await update(ref(db, "rooms/" + code), { round: 1, w1: p.at(0), w2: p.at(1), p1: "", p2: "", hist: "" });
+      };
+    } catch (e) { showErr(e); }
+  </script>
+</body>
+</html>
